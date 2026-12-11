@@ -185,11 +185,16 @@ jobs:
           export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
           # sideload-safe roothide.h stub (same trick as _build_tweaks' YouMod step;
           # bundle-lookup path never hits jbroot() in a sideloaded hub build)
-          printf '#pragma once
-#define jbroot(p) (p)
-static inline const char *jbroot_path(const char *p){return p;}
-' > "$THEOS/include/roothide.h"
-          make clean package DEBUG=0 FINALPACKAGE=1
+          cat > "$THEOS/include/roothide.h" <<'ROOTH'
+          #pragma once
+          #define jbroot(p) (p)
+          static inline const char *jbroot_path(const char *p){return p;}
+          ROOTH
+          # header deps, same clones as _build_tweaks.yml
+          [ -d "$THEOS/include/YouTubeHeader" ] || git clone --quiet --depth=1 https://github.com/PoomSmart/YouTubeHeader.git "$THEOS/include/YouTubeHeader"
+          [ -d "$THEOS/include/PSHeader" ] || git clone --quiet --depth=1 https://github.com/PoomSmart/PSHeader.git "$THEOS/include/PSHeader"
+          # fork main carries a pre-existing misleading-indentation warning-as-error; don't let it gate the sync
+          make clean package DEBUG=0 FINALPACKAGE=1 ADDITIONAL_CFLAGS="-Wno-error=misleading-indentation"
           mkdir -p release-assets
           cp packages/*.deb release-assets/
       # ---------------------------------------------------------------
