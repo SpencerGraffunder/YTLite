@@ -197,7 +197,11 @@ jobs:
           [ -d "$THEOS/include/YouTubeHeader" ] || git clone --quiet --depth=1 https://github.com/PoomSmart/YouTubeHeader.git "$THEOS/include/YouTubeHeader"
           [ -d "$THEOS/include/PSHeader" ] || git clone --quiet --depth=1 https://github.com/PoomSmart/PSHeader.git "$THEOS/include/PSHeader"
           ln -sfn include/YouTubeHeader "$THEOS/YouTubeHeader"
-          [ -d "$THEOS/protobuf/objectivec" ] || { git clone --quiet --depth=1 --filter=blob:none --sparse https://github.com/protocolbuffers/protobuf.git "$THEOS/protobuf" && git -C "$THEOS/protobuf" sparse-checkout set objectivec; }
+          if [ ! -f "$THEOS/protobuf/objectivec/GPBMessage.h" ]; then
+            rm -rf "$THEOS/protobuf"
+            git clone --quiet --depth=1 --branch v3.21.12 --filter=blob:none --sparse https://github.com/protocolbuffers/protobuf.git "$THEOS/protobuf"
+            git -C "$THEOS/protobuf" sparse-checkout set objectivec
+          fi
           # fork main carries a pre-existing misleading-indentation warning-as-error; don't let it gate the sync
           make clean package DEBUG=0 FINALPACKAGE=1 ADDITIONAL_CFLAGS="-Wno-error=misleading-indentation"
           mkdir -p release-assets
