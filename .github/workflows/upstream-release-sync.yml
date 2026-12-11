@@ -190,9 +190,14 @@ jobs:
           #define jbroot(p) (p)
           static inline const char *jbroot_path(const char *p){return p;}
           ROOTH
-          # header deps, same clones as _build_tweaks.yml
+          # header deps: quoted "../X/..." imports resolve via the -I$(THEOS)/include
+          # fallback = $THEOS/X, so expose YouTubeHeader at $THEOS level too;
+          # PSHeader lives in include/ for YouTubeHeader's own imports; protobuf
+          # only needs objectivec headers (sparse).
           [ -d "$THEOS/include/YouTubeHeader" ] || git clone --quiet --depth=1 https://github.com/PoomSmart/YouTubeHeader.git "$THEOS/include/YouTubeHeader"
           [ -d "$THEOS/include/PSHeader" ] || git clone --quiet --depth=1 https://github.com/PoomSmart/PSHeader.git "$THEOS/include/PSHeader"
+          ln -sfn include/YouTubeHeader "$THEOS/YouTubeHeader"
+          [ -d "$THEOS/protobuf/objectivec" ] || { git clone --quiet --depth=1 --filter=blob:none --sparse https://github.com/protocolbuffers/protobuf.git "$THEOS/protobuf" && git -C "$THEOS/protobuf" sparse-checkout set objectivec; }
           # fork main carries a pre-existing misleading-indentation warning-as-error; don't let it gate the sync
           make clean package DEBUG=0 FINALPACKAGE=1 ADDITIONAL_CFLAGS="-Wno-error=misleading-indentation"
           mkdir -p release-assets
