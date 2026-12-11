@@ -183,6 +183,9 @@ jobs:
         run: |
           set -uo pipefail
           export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
+          # sideload-safe roothide.h stub (same trick as _build_tweaks' YouMod step;
+          # bundle-lookup path never hits jbroot() in a sideloaded hub build)
+          printf '#pragma once\n#define jbroot(p) (p)\nstatic inline const char *jbroot_path(const char *p){return p;}\n' > "$THEOS/include/roothide.h"
           make clean package DEBUG=0 FINALPACKAGE=1
           mkdir -p release-assets
           cp packages/*.deb release-assets/
