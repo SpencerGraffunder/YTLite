@@ -69,6 +69,12 @@ on:
         required: true
         type: string
 
+      tweak_url:
+        description: "URL to a beta YouTube Plus tweak file (Optional, used instead of the version above)"
+        default: ""
+        required: false
+        type: string
+
       display_name:
         description: "App Name (Optional)"
         default: "YouTube"
@@ -105,6 +111,7 @@ jobs:
       include_ytplus: ${{ inputs.include_ytplus }}
       enable_youmod: ${{ inputs.enable_youmod }}
       tweak_version: ${{ inputs.tweak_version }}
+      tweak_url: ${{ inputs.tweak_url }}
 
   package:
     name: Package IPA
@@ -128,13 +135,13 @@ jobs:
           path: ${{ github.workspace }}
 
       - name: Hide sensitive inputs
-        uses: levibostian/action-hide-sensitive-inputs@v1
+        uses: levibostian/action-hide-sensitive-inputs@39cfbde19b3251728d2357dd0648172d1202c1ee # v1
         with:
           exclude_inputs: bundle_id,display_name,enable_demc,enable_ryd,enable_ytabc,enable_youmod,enable_youpip,enable_yq,enable_ytuhd,enable_localization,include_ytplus,info_note,tweak_version
 
       - name: Download and validate IPA
         run: |
-          wget "${{ github.event.inputs.ipa_url }}" --no-verbose -O youtube.ipa
+          wget "${{ github.event.inputs.ipa_url }}" --no-verbose --tries=3 --retry-connrefused -O youtube.ipa
           file_type=$(file --mime-type -b youtube.ipa)
           if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
             echo "::error::Validation failed: The downloaded file is not a valid IPA. Detected type: $file_type."
@@ -153,7 +160,7 @@ jobs:
           rm -rf ipa_tmp
 
       - name: Install cyan
-        run: pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+        run: pipx install --force https://github.com/asdfzxcvbn/pyzule-rw/archive/740d3716dcd98c20c000f12cdb88f1f0b2a533a4.zip
 
       - name: Inject tweaks into IPA
         run: |
