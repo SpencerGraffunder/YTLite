@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   sync:
-    runs-on: [self-hosted, nuclear-mac]
+    runs-on: ubuntu-latest
     env:
       UPSTREAM_URL: https://github.com/dayanch96/YTLite.git
       UPSTREAM_BRANCH: main
@@ -173,8 +173,7 @@ jobs:
         if: steps.sync.outputs.BUILD == 'true'
         run: |
           set -uo pipefail
-          for f in wget make dpkg ldid; do brew list "$f" >/dev/null 2>&1 || brew install "$f"; done
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq fakeroot xz-utils rsync zip libxml2-utils >/dev/null
           THEOS_DIR="$GITHUB_WORKSPACE/theos"
           echo "THEOS=$THEOS_DIR" >> "$GITHUB_ENV"
           if [ ! -d "$THEOS_DIR/makefiles" ]; then
@@ -191,12 +190,16 @@ jobs:
             mv /tmp/theos-sdks/*.sdk "$THEOS_DIR/sdks/"
             rm -rf /tmp/theos-sdks
           fi
+          # iOS clang toolchain (Linux build proven on llpc 2026-12-12: same steps -> .deb)
+          mkdir -p "$THEOS_DIR/toolchain"
+          if [ ! -x "$THEOS_DIR/toolchain/linux/iphone/bin/clang" ]; then
+            curl -sL https://github.com/kabiroberai/swift-toolchain-linux/releases/download/v2.3.0/swift-5.8-ubuntu22.04.tar.xz | tar -xJ -C "$THEOS_DIR/toolchain/"
+          fi
 
       - name: Build tweak
         if: steps.sync.outputs.BUILD == 'true'
         run: |
           set -uo pipefail
-          export PATH="$(brew --prefix make)/libexec/gnubin:$PATH"
           # sideload-safe roothide.h stub (same trick as _build_tweaks' YouMod step;
           # bundle-lookup path never hits jbroot() in a sideloaded hub build)
           cat > "$THEOS/include/roothide.h" <<'ROOTH'
@@ -217,7 +220,7 @@ jobs:
             git -C "$THEOS/protobuf" sparse-checkout set objectivec
           fi
           # fork main carries a pre-existing misleading-indentation warning-as-error; don't let it gate the sync
-          make clean package DEBUG=0 FINALPACKAGE=1 ADDITIONAL_CFLAGS="-Wno-error=misleading-indentation"
+          THEOS_SETUP_QUIET=yes make clean package DEBUG=0 FINALPACKAGE=1 ADDITIONAL_CFLAGS="-Wno-error=misleading-indentation"
           mkdir -p release-assets
           cp packages/*.deb release-assets/
       # ---------------------------------------------------------------
