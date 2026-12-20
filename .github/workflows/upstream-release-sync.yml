@@ -239,14 +239,22 @@ jobs:
             echo "## Fork patches included in this build"
             git log --oneline --no-merges "refs/tags/$TAG..$HEAD_SHA" | sed "s/^/- /"
           } > /tmp/release-notes.md
+          # --prerelease below is load-bearing, do not remove. Fork consumers
+          # (LiveContainerUp's GitHub updater, and anything else resolving
+          # /releases/latest) expect that pointer to hold the app .ipa build
+          # (ytp-*). A full (non-prerelease) release here permanently steals
+          # "latest" with a .deb-only asset -- the ytp prune step never touches
+          # v* tags -- and every GitHub install/update then fails with
+          # "no IPA found". Prereleases are excluded from /releases/latest but
+          # stay reachable by tag, so this release is not hidden.
           git push -q origin "HEAD:refs/tags/$TAG"
           git push -q origin "$OLD:refs/tags/pre-sync/$TAG" || echo "::warning::backup tag pre-sync/$TAG push failed"
           shopt -s nullglob
           ASSETS=(release-assets/*)
           if [ "${#ASSETS[@]}" -gt 0 ]; then
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$HEAD_SHA" --title "Upstream $TAG + fork patches" --notes-file /tmp/release-notes.md "${ASSETS[@]}"
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --target "$HEAD_SHA" --title "Upstream $TAG + fork patches" --notes-file /tmp/release-notes.md "${ASSETS[@]}"
           else
-            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$HEAD_SHA" --title "Upstream $TAG + fork patches" --notes-file /tmp/release-notes.md
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --target "$HEAD_SHA" --title "Upstream $TAG + fork patches" --notes-file /tmp/release-notes.md
           fi
           if [ "$HEAD_SHA" != "$OLD" ]; then
             git push -q -f --force-with-lease="refs/heads/$DEF:$OLD" origin "HEAD:refs/heads/$DEF"
