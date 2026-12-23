@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # The rebased fork patch set rewrites commits that touch workflow files
+  # (Generate TrollFools/Cyan files); without workflows:write the runner push is
+  # rejected: "refusing to allow a GitHub App to create or update workflow".
+  workflows: write
 
 concurrency:
   group: upstream-sync
