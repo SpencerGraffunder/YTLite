@@ -45,6 +45,18 @@ on:
         required: true
         default: false
 
+      include_ytplus:
+        description: "Include YouTube Plus core tweak (subscription-gated since 5.2)"
+        type: boolean
+        required: true
+        default: true
+
+      enable_youmod:
+        description: "YouMod: free ad removal, SponsorBlock, speed controls"
+        type: boolean
+        required: true
+        default: false
+
       ipa_url:
         description: "URL to the decrypted IPA file"
         default: ""
@@ -53,7 +65,7 @@ on:
 
       tweak_version:
         description: "The version of the tweak to use. Enter the version manually from dayanch96/YTLite/releases or leave default"
-        default: "6.0.2"
+        default: "6.0"
         required: true
         type: string
 
@@ -86,51 +98,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build YouTube Plus app
-    runs-on: ubuntu-latest
+  build-tweaks:
+    uses: ./.github/workflows/_build_tweaks.yml
+    with:
+      enable_youpip: ${{ inputs.enable_youpip }}
+      enable_ytuhd: ${{ inputs.enable_ytuhd }}
+      enable_yq: ${{ inputs.enable_yq }}
+      enable_ryd: ${{ inputs.enable_ryd }}
+      enable_ytabc: ${{ inputs.enable_ytabc }}
+      enable_demc: ${{ inputs.enable_demc }}
+      enable_localization: ${{ inputs.enable_localization }}
+      include_ytplus: ${{ inputs.include_ytplus }}
+      enable_youmod: ${{ inputs.enable_youmod }}
+      tweak_version: ${{ inputs.tweak_version }}
+      tweak_url: ${{ inputs.tweak_url }}
+
+  package:
+    name: Package IPA
+    runs-on: [self-hosted, nuclear-mac]
+    needs: build-tweaks
     permissions:
       contents: write
-
+    env:
+      PATH: /Users/spencer/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
     steps:
+      - name: Ensure brew deps
+        run: brew list wget >/dev/null 2>&1 || brew install wget; brew list pipx >/dev/null 2>&1 || brew install pipx
+
+      - name: Clean workspace state (self-hosted runners persist the workspace)
+        run: rm -rf "$GITHUB_WORKSPACE"/* "$GITHUB_WORKSPACE"/.[!.]* 2>/dev/null || true
+
+      - name: Download built debs
+        uses: actions/download-artifact@v8
+        with:
+          name: built-debs
+          path: ${{ github.workspace }}
+
       - name: Hide sensitive inputs
         uses: levibostian/action-hide-sensitive-inputs@39cfbde19b3251728d2357dd0648172d1202c1ee # v1
         with:
-          exclude_inputs: bundle_id,display_name,enable_demc,enable_ryd,enable_ytabc,enable_youpip,enable_yq,enable_ytuhd,enable_localization,info_note,tweak_version
-
-      - uses: actions/checkout@v6
-        with:
-          sparse-checkout: .github
-
-      - name: Build tweaks
-        uses: ./.github/actions/build-tweaks
-        with:
-          enable_youpip: ${{ inputs.enable_youpip }}
-          enable_ytuhd: ${{ inputs.enable_ytuhd }}
-          enable_yq: ${{ inputs.enable_yq }}
-          enable_ryd: ${{ inputs.enable_ryd }}
-          enable_ytabc: ${{ inputs.enable_ytabc }}
-          enable_demc: ${{ inputs.enable_demc }}
-          enable_localization: ${{ inputs.enable_localization }}
-          tweak_version: ${{ inputs.tweak_version }}
-          tweak_url: ${{ inputs.tweak_url }}
-
-      - name: Set release names
-        id: names
-        run: |
-          if [ -n "${{ inputs.tweak_url }}" ]; then
-            echo "file=YouTubePlus_Beta.ipa" >> $GITHUB_OUTPUT
-            echo "tag=ytp-beta-${{ github.run_number }}" >> $GITHUB_OUTPUT
-            echo "title=YouTubePlus Beta (${{ github.run_number }})" >> $GITHUB_OUTPUT
-          else
-            echo "file=YouTubePlus_${{ inputs.tweak_version }}.ipa" >> $GITHUB_OUTPUT
-            echo "tag=ytp-${{ github.run_number }}" >> $GITHUB_OUTPUT
-            echo "title=YouTubePlus v${{ inputs.tweak_version }} (${{ github.run_number }})" >> $GITHUB_OUTPUT
-          fi
+          exclude_inputs: bundle_id,display_name,enable_demc,enable_ryd,enable_ytabc,enable_youmod,enable_youpip,enable_yq,enable_ytuhd,enable_localization,include_ytplus,info_note,tweak_version
 
       - name: Download and validate IPA
         run: |
-          wget "${{ inputs.ipa_url }}" --no-verbose --tries=3 --retry-connrefused -O youtube.ipa
+          wget "${{ github.event.inputs.ipa_url }}" --no-verbose --tries=3 --retry-connrefused -O youtube.ipa
           file_type=$(file --mime-type -b youtube.ipa)
           if [[ "$file_type" != "application/x-ios-app" && "$file_type" != "application/zip" ]]; then
             echo "::error::Validation failed: The downloaded file is not a valid IPA. Detected type: $file_type."
@@ -141,18 +152,9 @@ jobs:
         run: |
           unzip -q youtube.ipa -d ipa_tmp
           plist="$(find ipa_tmp/Payload -maxdepth 1 -name '*.app' | head -n 1)/Info.plist"
-          python3 - "$plist" <<'EOF'
-          import plistlib, sys
-          path = sys.argv[1]
-          with open(path, 'rb') as f:
-              info = plistlib.load(f)
-          info.pop('UIDesignRequiresCompatibility', None)
-          info['NSFaceIDUsageDescription'] = 'Face ID is required to authenticate.'
-          if 'CFBundleIcons~ipad' in info:
-              info['CFBundleIcons~ipad'].setdefault('CFBundleAlternateIcons', info.get('CFBundleIcons', {}).get('CFBundleAlternateIcons', {}))
-          with open(path, 'wb') as f:
-              plistlib.dump(info, f, fmt=plistlib.FMT_BINARY)
-          EOF
+          /usr/libexec/PlistBuddy -c "Delete :UIDesignRequiresCompatibility" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string 'Face ID is required to authenticate.'" "$plist"
           rm youtube.ipa
           (cd ipa_tmp && zip -qry ../youtube.ipa .)
           rm -rf ipa_tmp
@@ -162,19 +164,57 @@ jobs:
 
       - name: Inject tweaks into IPA
         run: |
-          tweaks="ytplus.deb OpenYouTubeSafariExtension.appex"
+          tweaks=""
+          [ -f ytplus.deb ] && tweaks="ytplus.deb"
           for f in *.deb; do
-            [ -f "$f" ] && tweaks="$tweaks $f"
+            [ "$f" = "ytplus.deb" ] && continue
+            tweaks="$tweaks $f"
           done
-          cyan -i youtube.ipa -o ${{ steps.names.outputs.file }} -uwef $tweaks -n "${{ inputs.display_name }}" -b ${{ inputs.bundle_id }}
+          tweaks="$tweaks OpenYoutubeSafariExtension.appex"
+          cyan -i youtube.ipa -o YouTubePlus_injected.ipa -uwef $tweaks -n "${{ github.event.inputs.display_name }}" -b ${{ github.event.inputs.bundle_id }}
+
+      - name: Rename asset for hub-site convention
+        run: |
+          STAMP="$(date +%-y.%-m.%-d)-${{ github.run_number }}"
+          NEW="YouTubePlus-${STAMP}.ipa"
+          mv YouTubePlus_injected.ipa "$NEW"
+          echo "IPA_NAME=$NEW" >> "$GITHUB_ENV"
 
       - name: Upload to GitHub Releases
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.names.outputs.tag }}
-          name: ${{ steps.names.outputs.title }}
-          files: ${{ steps.names.outputs.file }}
-          draft: true
+          tag_name: ytp-${{ github.run_number }}
+          name: ${{ github.event.inputs.include_ytplus == 'false' && format('YouTube Plus (YouMod, no subscription) ({0})', github.run_number) || format('YouTube Plus {0} ({1})', github.event.inputs.tweak_version, github.run_number) }}
+          files: ${{ env.IPA_NAME }}
+          draft: false
+
+      - name: Prune superseded releases (newest-only)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Newest-only policy (2026-11-14, Spec standing rule): hub + iCloud
+          # keep ONLY the current build. The digits-only ytp pattern never
+          # touches beta or other tag shapes.
+          TAG="ytp-${{ github.run_number }}"
+          OLD_TAGS=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+                      --jq '.[].tag_name' \
+                    | grep -E '^ytp-[0-9]+$' \
+                    | grep -v -x "$TAG" || true)
+          for OLD in $OLD_TAGS; do
+            echo "Pruning superseded release $OLD"
+            # API-only delete: gh release delete --cleanup-tag shells out to
+            # local git, but this job has no checkout (self-hosted, checkout
+            # skipped) -> 'not a git repository'. Delete via REST instead.
+            REL_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$OLD" --jq .id)
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$REL_ID"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$OLD" || true
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: youtubeplus-ipa
+          path: ${{ env.IPA_NAME }}
 
       - name: Output Release URL
         run: |
