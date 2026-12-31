@@ -40,14 +40,38 @@ jobs:
             exit 0
           fi
           echo "upstream has $(git rev-list --count "$MB".."$UP") new commit(s); rebasing fork commits onto $UP"
+          # GITHUB_TOKEN can never carry the workflows permission (the permissions
+          # schema has no such key), and a rebase rewrites every fork commit - the
+          # fork's ci commits touch .github/workflows/* and upstream's own copies
+          # of cyan_ts.yml/main.yml differ from the fork's. A push carrying a
+          # workflow file whose path+contents match no existing branch is refused
+          # ("refusing to allow a GitHub App to create or update workflow" - the
+          # 2026-12-20 weekly-sync failure). Before pushing, put the fork's copies
+          # of every workflow file back and drop workflow files the fork does not
+          # carry, so the pushed tree's workflow files match origin/main exactly.
+          restore_fork_workflows() {
+            local f
+            while IFS= read -r f; do
+              git checkout -q "origin/main" -- "$f" 2>/dev/null || true
+            done < <(git ls-tree -r --name-only "origin/main" .github/workflows/ 2>/dev/null)
+            for f in $(git ls-files .github/workflows); do
+              git cat-file -e "origin/main:$f" 2>/dev/null || git rm -q -f "$f"
+            done
+            if ! git diff --cached --quiet; then
+              git commit -q -m "ci: keep the fork's workflow copies so the weekly sync push is allowed"
+            fi
+          }
           git checkout -B main "origin/main"
           if git rebase "$UP"; then
+            restore_fork_workflows
             git push --force-with-lease origin main
             echo "::notice::main rebased onto dayanch96/YTLite - run 'Create YouTube Plus app' when you want the new hub build"
           else
             CONFLICT=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
             git rebase --abort
             git branch -f sync/upstream "$UP"
+            git checkout -q sync/upstream
+            restore_fork_workflows
             git push --force origin sync/upstream
             if [ -z "$(gh pr list --repo "$GITHUB_REPOSITORY" --head sync/upstream --state open --json number --jq '.[0].number // ""')" ]; then
               BODY=$(printf 'The weekly sync-upstream job could not rebase main onto dayanch96/YTLite %s (%s).\n\nLikely conflict area: %s\n\nOptions:\n1. **Merge this PR** - quick unblock; adds a merge commit instead of a clean rebase (the next weekly run continues from there).\n2. **Rebase by hand**: `git fetch upstream && git rebase upstream/%s main`, resolve, then `git push --force-with-lease`.\n\nAfter either path, dispatch "Create YouTube Plus app" for a hub build with the fresh upstream code.' "$UPSTREAM_BRANCH" "$UP" "${CONFLICT:-unknown}" "$UPSTREAM_BRANCH")
